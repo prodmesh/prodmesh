@@ -228,15 +228,9 @@
    control surface itself still fills the available body below it. */
 .viewcell[data-widget="companion-emulator"] .viewcell__body { gap: 8px; }
 
-/* A compact Now & Next cell used to hide the end of an item title with an
-   ellipsis. The canvas gives every widget its actual selected dimensions, so
-   use available lines rather than discarding content. */
-.viewcell__body .nownext__title {
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  overflow-wrap: anywhere;
-}
+/* Now & Next keeps its shared single-line ellipsis styles on the canvas too.
+   Wrapping titles in a fixed-height cell can obscure its header, progress and
+   Next row (#65). */
 
 /* A widget with nothing to show renders null, so its body is genuinely empty.
    Name it rather than leaving a blank rectangle, which reads as a fault. */
