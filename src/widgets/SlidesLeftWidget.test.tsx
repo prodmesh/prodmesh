@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SlidesLeftWidget } from './SlidesLeftWidget';
-import { emitTopic } from '../test/fakeEventSource';
+import { emitTopic, liveSource } from '../test/fakeEventSource';
 
 // Scoping runs through usePlan, which resolves a PINNED plan by fetching it —
 // so the pin only takes effect once that request lands. Without these mocks the
@@ -39,10 +39,11 @@ const live = (slideIndex: number | null, slideCount: number | null) => ({
   current: { itemId: 'i1', itemIndex: 0, itemName: 'Song', slideIndex, slideCount },
 });
 
-const push = (over: { showState?: unknown; video?: unknown }) =>
+const push = (over: { showState?: unknown; video?: unknown; position?: unknown }) =>
   emitTopic({
     'room:north-main:show': over.showState,
     'room:north-main:video': over.video ?? null,
+    'room:north-main:slide-position': over.position ?? null,
   });
 
 const card = () => document.querySelector('.wgt--left');
@@ -170,5 +171,74 @@ describe('SlidesLeftWidget', () => {
     await push({ showState: { active: false }, video: { name: 'loop', seconds: 10, duration: 70 } });
     expect(title()).toBe('Video left');
     expect(value()).toContain('1:00');
+  });
+});
+
+// #67: the same widget on a room dashboard before a show has started.
+describe('room ProPresenter fallback', () => {
+  it('counts without a show, subscribing to position rather than full lyrics', async () => {
+    show();
+    await push({ showState: { active: false }, position: { index: 5, count: 11 } });
+    expect(value()).toContain('5');
+    await waitFor(async () => {
+      const topics = new URL((await liveSource()).url, 'http://fixture').searchParams.get('topics')!;
+      expect(topics).toContain('room:north-main:slide-position');
+      expect(topics).not.toContain(':lyrics');
+      expect(topics).not.toContain(':propresenter');
+    });
+  });
+
+  it('keeps the active show authoritative and falls back after it ends', async () => {
+    show();
+    await push({ showState: live(2, 11), position: { index: 5, count: 11 } });
+    expect(value()).toContain('8');
+    await push({ showState: live(2, null), position: { index: 5, count: 11 } });
+    expect(card()).toBeNull();
+    await push({ showState: { active: false }, position: { index: 5, count: 11 } });
+    expect(value()).toContain('5');
+  });
+
+  it('does not bypass an active show with a different pinned plan', async () => {
+    render(<SlidesLeftWidget roomId="north-main" config={{ planId: 'other' }} />);
+    await push({ showState: live(5, 11), position: { index: 5, count: 11 } });
+    await waitFor(() => expect(api.getRoomPlan).toHaveBeenCalled());
+    await waitFor(() => expect(card()).toBeNull());
+  });
+
+  it('does not bypass an active show with a different pinned time', async () => {
+    api.getRoomPlan.mockResolvedValue({ live: true, plan: { ...otherPlan, id: 'p1' } });
+    render(<SlidesLeftWidget roomId="north-main" config={{ planId: 'p1', timeId: 'svc-9' }} />);
+    await push({ showState: live(5, 11), position: { index: 5, count: 11 } });
+    await waitFor(() => expect(api.getRoomPlan).toHaveBeenCalled());
+    await waitFor(() => expect(card()).toBeNull());
+  });
+
+  it('waits for a show snapshot and rejects missing, invalid and disconnected positions', async () => {
+    show();
+    await push({ position: { index: 5, count: 11 } });
+    expect(card()).toBeNull();
+    for (const position of [null, {}, { index: null, count: 11 },
+      { index: 3, count: 0 }, { index: 11, count: 11 }, { index: -1, count: 11 },
+      { index: 1.5, count: 11 }, { index: 3, count: '11' }]) {
+      await push({ showState: { active: false }, position });
+      expect(card()).toBeNull();
+    }
+    await push({ showState: { active: false }, position: { index: 10, count: 11 } });
+    expect(value()).toBe('0 — ending now');
+    await push({ showState: { active: false }, position: null });
+    expect(card()).toBeNull();
+    await push({ showState: { active: false }, position: { index: 0, count: 11 } });
+    expect(value()).toBe('10');
+  });
+
+  it('keeps video priority then returns to room slides when it stops', async () => {
+    show();
+    await push({ showState: { active: false }, position: { index: 5, count: 11 },
+      video: { name: 'loop', seconds: 10, duration: 70 } });
+    expect(title()).toBe('Video left');
+    expect(value()).toBe('1:00');
+    await push({ showState: { active: false }, position: { index: 5, count: 11 } });
+    expect(title()).toBe('Slides left');
+    expect(value()).toContain('5');
   });
 });

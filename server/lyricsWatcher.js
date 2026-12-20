@@ -33,6 +33,7 @@ import * as hub from './streamHub.js';
 import * as ppro from './integrations/proPresenter.js';
 
 const watchers = new Map(); // roomId -> AbortController
+const consumers = new Map(); // roomId -> subscribed topic kinds
 const states = new Map(); // roomId -> last published value
 
 // The watchdog, and the only position source on a build whose slide stream is
@@ -54,6 +55,17 @@ const RETRY_MS = 1000;
 
 export const lyricsTopic = (roomId) => `room:${roomId}:lyrics`;
 
+export const slidePositionTopic = (roomId) => `room:${roomId}:slide-position`;
+
+// Share the arrangement resolver/poller, but do not send song text to a screen
+// that only needs a countdown. A missing position is never the final-slide 0.
+function slidePosition(value) {
+  const index = value?.index;
+  const count = value?.slides.length ?? 0;
+  return Number.isInteger(index) && index >= 0 && index < count
+    ? { index, count } : null;
+}
+
 const EMPTY = { name: null, slides: [], index: null };
 
 function sleep(ms, signal) {
@@ -74,11 +86,13 @@ async function watch(roomId, signal) {
   let fails = 0;
 
   const publish = () => {
+    if (signal.aborted) return;
     const key = JSON.stringify(value);
     if (key === last) return;
     last = key;
     states.set(roomId, value);
     hub.publish(lyricsTopic(roomId), value);
+    hub.publish(slidePositionTopic(roomId), slidePosition(value));
   };
   publish();
 
@@ -161,14 +175,21 @@ async function watch(roomId, signal) {
   }
 }
 
-function start(roomId) {
-  if (watchers.has(roomId) || !rooms[roomId]) return;
+function start(roomId, kind) {
+  if (!rooms[roomId]) return;
+  if (!consumers.has(roomId)) consumers.set(roomId, new Set());
+  consumers.get(roomId).add(kind);
+  if (watchers.has(roomId)) return;
   const ctl = new AbortController();
   watchers.set(roomId, ctl);
   watch(roomId, ctl.signal).catch(() => {});
 }
 
-function stop(roomId) {
+function stop(roomId, kind) {
+  const subscribed = consumers.get(roomId);
+  subscribed?.delete(kind);
+  if (subscribed?.size) return;
+  consumers.delete(roomId);
   watchers.get(roomId)?.abort();
   watchers.delete(roomId);
   states.delete(roomId);
@@ -176,12 +197,20 @@ function stop(roomId) {
 
 hub.registerTopic('room:*:lyrics', {
   valid: (roomId) => Boolean(rooms[roomId]),
-  start,
-  stop,
+  start: (roomId) => start(roomId, 'lyrics'),
+  stop: (roomId) => stop(roomId, 'lyrics'),
   snapshot: (roomId) => states.get(roomId),
+});
+
+hub.registerTopic('room:*:slide-position', {
+  valid: (roomId) => Boolean(rooms[roomId]),
+  start: (roomId) => start(roomId, 'position'),
+  stop: (roomId) => stop(roomId, 'position'),
+  snapshot: (roomId) => slidePosition(states.get(roomId)),
 });
 
 /** Test hook: stop every watcher. */
 export function stopAll() {
+  consumers.clear();
   for (const roomId of [...watchers.keys()]) stop(roomId);
 }
