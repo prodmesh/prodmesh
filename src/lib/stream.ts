@@ -136,6 +136,7 @@ export const roomTopic = {
   health: (roomId: string) => `room:${roomId}:health`,
   video: (roomId: string) => `room:${roomId}:video`,
   captions: (roomId: string) => `room:${roomId}:captions`,
+  slidePosition: (roomId: string) => `room:${roomId}:slide-position`,
   lyrics: (roomId: string) => `room:${roomId}:lyrics`,
   proPresenter: (roomId: string) => `room:${roomId}:propresenter`,
   obs: (roomId: string) => `room:${roomId}:obs`,

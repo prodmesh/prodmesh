@@ -62,6 +62,24 @@ beforeEach(() => {
 });
 
 describe('DisplayView', () => {
+  it('renders room slide countdowns through the display canvas without a show (#67)', async () => {
+    api.getView.mockResolvedValue({ view: { ...view('Multiview'), widgets: [
+      { id: 'left', type: 'slides-left', x: 0, y: 0, w: 1, h: 1, config: {} },
+    ] } });
+    const { container } = renderDisplay();
+    await waitFor(() => expect(container.querySelector('[data-widget="slides-left"]')).toBeInTheDocument());
+    await emitTopic({
+      'room:north-main:show': { active: false },
+      'room:north-main:slide-position': { index: 1, count: 5 },
+      'room:north-main:video': null,
+    });
+    expect(container.querySelector('.wgt__value')?.textContent).toContain('3');
+    await emitTopic({ 'room:north-main:video': { name: 'fixture', seconds: 10, duration: 70 } });
+    expect(container.querySelector('.wgt__value')?.textContent).toBe('1:00');
+    await emitTopic({ 'room:north-main:video': null, 'room:north-main:slide-position': null });
+    expect(container.querySelector('.wgt--left')).toBeNull();
+  });
+
   it('renders the grid and nothing else — no chrome to click', async () => {
     const { container } = renderDisplay();
     await waitFor(() => expect(container.querySelector('.viewgrid')).toBeInTheDocument());

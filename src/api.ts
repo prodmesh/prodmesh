@@ -1732,6 +1732,13 @@ export interface LyricSlide {
   rep: { at: number; of: number } | null;
 }
 
+/** Arrangement-expanded ProPresenter position, independent of a show.
+ * Null topic value means no usable position, including a confirmed outage. */
+export interface RoomSlidePosition {
+  index: number;
+  count: number;
+}
+
 export interface RoomLyrics {
   /** Presentation name. Null when ProPresenter has nothing open. */
   name: string | null;
